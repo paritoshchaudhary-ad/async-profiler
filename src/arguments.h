@@ -211,6 +211,10 @@ class Arguments {
     double _minwidth;
     bool _reverse;
     bool _inverted;
+    // NATS configuration
+    const char* _nats_url;
+    const char* _nats_subject;
+    const char* _nats_creds;
 
     Arguments() :
         _buf(NULL),
@@ -267,7 +271,10 @@ class Arguments {
         _title(NULL),
         _minwidth(0),
         _reverse(false),
-        _inverted(false) {
+        _inverted(false),
+        _nats_url(NULL),
+        _nats_subject(NULL),
+        _nats_creds(NULL) {
     }
 
     ~Arguments();

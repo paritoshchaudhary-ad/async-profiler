@@ -257,7 +257,8 @@ bool VM::init(JavaVM* vm, bool attach) {
     callbacks.MonitorContendedEnter = LockTracer::MonitorContendedEnter;
     callbacks.MonitorContendedEntered = LockTracer::MonitorContendedEntered;
     callbacks.VMObjectAlloc = J9ObjectSampler::VMObjectAlloc;
-    callbacks.SampledObjectAlloc = ObjectSampler::SampledObjectAlloc;
+    // Java 8 doesn't support SampledObjectAlloc callback
+    // callbacks.SampledObjectAlloc = ObjectSampler::SampledObjectAlloc;
     callbacks.GarbageCollectionStart = ObjectSampler::GarbageCollectionStart;
     callbacks.GarbageCollectionFinish = Profiler::GarbageCollectionFinish;
     _jvmti->SetEventCallbacks(&callbacks, sizeof(callbacks));
@@ -281,11 +282,12 @@ bool VM::init(JavaVM* vm, bool attach) {
     }
 
     if (addSampleObjectsCapability()) {
+        // Java 8 doesn't support SetHeapSamplingInterval
         // SetHeapSamplingInterval does not have immediate effect, so apply the configuration
         // as early as possible to allow profiling all startup allocations
         JVMFlag* f = JVMFlag::find("UseTLAB");
         if (f != NULL && !f->get()) {
-            _jvmti->SetHeapSamplingInterval(0);
+            // _jvmti->SetHeapSamplingInterval(0); // Not available in Java 8
         }
         VM::releaseSampleObjectsCapability();
     }

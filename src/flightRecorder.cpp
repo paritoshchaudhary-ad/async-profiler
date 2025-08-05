@@ -28,6 +28,7 @@
 #include "tsc.h"
 #include "userEvents.h"
 #include "vmStructs.h"
+#include "natsWriter.h"
 
 
 INCLUDE_HELPER_CLASS(JFR_SYNC_NAME, JFR_SYNC_CLASS, "one/profiler/JfrSync")
@@ -245,6 +246,7 @@ class Recording {
     u32 _last_gc_id;
     CpuTimes _last_times;
     SmallBuffer _monitor_buf;
+    NatsWriter* _nats_writer;
 
     static float ratio(float value) {
         return value < 0 ? 0 : value > 1 ? 1 : value;
@@ -260,6 +262,19 @@ class Recording {
         _bytes_written = 0;
         _memfd = -1;
         _in_memory = false;
+        
+        // Initialize NATS writer if NATS is configured
+        _nats_writer = NULL;
+        if (args._nats_url != NULL && args._nats_subject != NULL) {
+            _nats_writer = new NatsWriter(args._nats_url, args._nats_subject);
+            if (!_nats_writer->is_connected()) {
+                Log::warn("Failed to connect to NATS, falling back to file output");
+                delete _nats_writer;
+                _nats_writer = NULL;
+            } else {
+                Log::info("JFR data will be streamed to NATS subject: %s", args._nats_subject);
+            }
+        }
 
         _chunk_size = args._chunk_size <= 0 ? MAX_JLONG : (args._chunk_size < 262144 ? 262144 : args._chunk_size);
         _chunk_time = args._chunk_time <= 0 ? MAX_JLONG : (args._chunk_time < 5 ? 5 : args._chunk_time) * 1000000ULL;
@@ -311,6 +326,10 @@ class Recording {
             free(_master_recording_file);
         }
 
+        if (_nats_writer != NULL) {
+            delete _nats_writer;
+        }
+
         close(_fd);
     }
 
@@ -339,8 +358,12 @@ class Recording {
 
         // Patch cpool size field
         _buf->putVar32(0, chunk_end - cpool_offset);
-        ssize_t result = pwrite(_fd, _buf->data(), 5, cpool_offset);
-        (void)result;
+        if (_nats_writer == NULL || !_nats_writer->is_connected()) {
+            ssize_t result = pwrite(_fd, _buf->data(), 5, cpool_offset);
+            (void)result;
+        } else {
+            Log::debug("Skipping cpool size patch for NATS streaming");
+        }
 
         // Workaround for JDK-8191415: compute actual TSC frequency, in case JFR is wrong
         u64 tsc_frequency;
@@ -359,8 +382,12 @@ class Recording {
         _buf->put64((_stop_time - _start_time) * 1000);
         _buf->put64(_start_ticks);
         _buf->put64(tsc_frequency);
-        result = pwrite(_fd, _buf->data(), 56, _chunk_start + 8);
-        (void)result;
+        if (_nats_writer == NULL || !_nats_writer->is_connected()) {
+            ssize_t result = pwrite(_fd, _buf->data(), 56, _chunk_start + 8);
+            (void)result;
+        } else {
+            Log::debug("Skipping chunk header patch for NATS streaming");
+        }
 
         OS::freePageCache(_fd, _chunk_start);
 
@@ -519,9 +546,16 @@ class Recording {
     }
 
     void flush(Buffer* buf) {
-        ssize_t result = write(_in_memory ? _memfd : _fd, buf->data(), buf->offset());
-        if (result > 0) {
-            atomicInc(_bytes_written, result);
+        if (_nats_writer != NULL && _nats_writer->is_connected()) {
+            // Write to NATS
+            _nats_writer->write(buf->data(), buf->offset());
+            atomicInc(_bytes_written, buf->offset());
+        } else {
+            // Write to file as usual
+            ssize_t result = write(_in_memory ? _memfd : _fd, buf->data(), buf->offset());
+            if (result > 0) {
+                atomicInc(_bytes_written, result);
+            }
         }
         buf->reset();
     }

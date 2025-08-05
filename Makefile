@@ -42,6 +42,43 @@ CPPFLAGS=
 DEFS=-DPROFILER_VERSION=\"$(PROFILER_VERSION)\"
 INCLUDES=-I$(JAVA_HOME)/include -Isrc/helper
 LIBS=-ldl -lpthread
+
+# NATS support (optional)
+# To disable NATS support: make NATS_SUPPORT=OFF
+# Requires: libnats and libprotobuf-c development libraries
+NATS_SUPPORT ?= OFF
+ifeq ($(NATS_SUPPORT),ON)
+    # Check if NATS libraries are available
+    NATS_CHECK := $(shell pkg-config --exists nats 2>/dev/null && echo "yes" || echo "no")
+            ifeq ($(NATS_CHECK),yes)
+            DEFS += -DNATS_SUPPORT
+            LIBS += -lnats -lprotobuf-c
+            CXXFLAGS += -DNATS_SUPPORT
+            NATS_AVAILABLE = yes
+    else
+        # Try to find NATS libraries manually
+        NATS_HEADER := $(shell find /usr/local/include /usr/include -name "nats.h" 2>/dev/null | head -1)
+        NATS_LIB := $(shell find /usr/local/lib /usr/lib /usr/lib64 -name "libnats.*" 2>/dev/null | head -1)
+        ifneq ($(NATS_HEADER),)
+            ifneq ($(NATS_LIB),)
+                DEFS += -DNATS_SUPPORT
+                LIBS += -lnats -lprotobuf-c
+                CXXFLAGS += -DNATS_SUPPORT
+                NATS_AVAILABLE = yes
+            else
+                $(warning NATS libraries not found. Building without NATS support.)
+                $(warning To install NATS on Linux: sudo apt-get install libnats-dev libprotobuf-c-dev)
+                NATS_AVAILABLE = no
+            endif
+        else
+            $(warning NATS headers not found. Building without NATS support.)
+            $(warning To install NATS on Linux: sudo apt-get install libnats-dev libprotobuf-c-dev)
+            NATS_AVAILABLE = no
+        endif
+    endif
+else
+    NATS_AVAILABLE = no
+endif
 MERGE=true
 GCOV ?= gcov
 
@@ -49,7 +86,7 @@ JAVAC=$(JAVA_HOME)/bin/javac
 JAR=$(JAVA_HOME)/bin/jar
 JAVA=$(JAVA_HOME)/bin/java
 JAVA_TARGET=8
-JAVAC_OPTIONS=--release $(JAVA_TARGET) -Xlint:-options
+JAVAC_OPTIONS=-source $(JAVA_TARGET) -target $(JAVA_TARGET) -Xlint:-options
 
 TEST_LIB_DIR=build/test/lib
 TEST_BIN_DIR=build/test/bin
@@ -186,9 +223,9 @@ build/$(JFRCONV): src/launcher/launcher.sh build/$(CONVERTER_JAR)
 build/$(LIB_PROFILER): $(SOURCES) $(HEADERS) $(RESOURCES) $(JAVA_HELPER_CLASSES)
 ifeq ($(MERGE),true)
 	for f in src/*.cpp; do echo '#include "'$$f'"'; done |\
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(DEFS) $(INCLUDES) -fPIC -shared -o $@ -xc++ - $(LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(DEFS) $(INCLUDES) $(LDFLAGS) -fPIC -shared -o $@ -xc++ - $(LIBS)
 else
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(DEFS) $(INCLUDES) -fPIC -shared -o $@ $(SOURCES) $(LIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(DEFS) $(INCLUDES) $(LDFLAGS) -fPIC -shared -o $@ $(SOURCES) $(LIBS)
 endif
 
 build/$(ASPROF_HEADER): src/asprof.h

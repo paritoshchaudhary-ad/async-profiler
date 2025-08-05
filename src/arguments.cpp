@@ -114,6 +114,12 @@ static const Multiplier UNIVERSAL[] = {{'n', 1}, {'u', 1000}, {'m', 1000000}, {'
 //     reverse          - generate stack-reversed FlameGraph / Call tree (defaults to icicle graph)
 //     inverted         - toggles the layout for reversed stacktraces from icicle to flamegraph
 //                        and for default stacktraces from flamegraph to icicle
+//     nats=URL         - NATS server URL for streaming JFR data (e.g., nats://localhost:4222)
+//                        Can also be set via ASPROF_NATS_URL environment variable
+//     natssubject=SUBJ - NATS subject to publish JFR data to (e.g., profiler.jfr)
+//                        Can also be set via ASPROF_NATS_SUBJECT environment variable
+//     natscreds=FILE   - NATS credentials file for authentication (optional)
+//                        Can also be set via ASPROF_NATS_CREDS environment variable
 //
 // It is possible to specify multiple dump options at the same time
 
@@ -129,6 +135,17 @@ Error Arguments::parse(const char* args) {
         return Error("Not enough memory to parse arguments");
     }
     char* args_copy = strcpy(_buf + EXTRA_BUF_SIZE, args);
+
+    // Read NATS configuration from environment variables if not already set
+    if (_nats_url == NULL) {
+        _nats_url = getenv("ASPROF_NATS_URL");
+    }
+    if (_nats_subject == NULL) {
+        _nats_subject = getenv("ASPROF_NATS_SUBJECT");
+    }
+    if (_nats_creds == NULL) {
+        _nats_creds = getenv("ASPROF_NATS_CREDS");
+    }
 
     const char* msg = NULL;
 
@@ -468,6 +485,21 @@ Error Arguments::parse(const char* args) {
 
             CASE("inverted")
                 _inverted = true;
+
+            CASE("nats")
+                if (value == NULL || value[0] == 0) {
+                    msg = "NATS URL must not be empty";
+                }
+                _nats_url = value;
+
+            CASE("natssubject")
+                if (value == NULL || value[0] == 0) {
+                    msg = "NATS subject must not be empty";
+                }
+                _nats_subject = value;
+
+            CASE("natscreds")
+                _nats_creds = (value == NULL || value[0] == 0) ? NULL : value;
 
             DEFAULT()
                 if (_unknown_arg == NULL) _unknown_arg = arg;

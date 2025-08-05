@@ -175,8 +175,9 @@ Error ObjectSampler::start(Arguments& args) {
     initLiveRefs(args._live);
 
     jvmtiEnv* jvmti = VM::jvmti();
-    jvmti->SetHeapSamplingInterval(_interval);
-    jvmti->SetEventNotificationMode(JVMTI_ENABLE, JVMTI_EVENT_SAMPLED_OBJECT_ALLOC, NULL);
+    // Java 8 doesn't support SetHeapSamplingInterval or JVMTI_EVENT_SAMPLED_OBJECT_ALLOC
+    // Use VM_OBJECT_ALLOC instead
+    jvmti->SetEventNotificationMode(JVMTI_ENABLE, JVMTI_EVENT_VM_OBJECT_ALLOC, NULL);
     jvmti->SetEventNotificationMode(JVMTI_ENABLE, JVMTI_EVENT_GARBAGE_COLLECTION_START, NULL);
 
     return Error::OK;
@@ -185,7 +186,7 @@ Error ObjectSampler::start(Arguments& args) {
 void ObjectSampler::stop() {
     jvmtiEnv* jvmti = VM::jvmti();
     jvmti->SetEventNotificationMode(JVMTI_DISABLE, JVMTI_EVENT_GARBAGE_COLLECTION_START, NULL);
-    jvmti->SetEventNotificationMode(JVMTI_DISABLE, JVMTI_EVENT_SAMPLED_OBJECT_ALLOC, NULL);
+    jvmti->SetEventNotificationMode(JVMTI_DISABLE, JVMTI_EVENT_VM_OBJECT_ALLOC, NULL);
 
     VM::releaseSampleObjectsCapability();
 
