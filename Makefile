@@ -135,6 +135,11 @@ ifneq (,$(findstring $(ARCH_TAG),x86 x64 arm64))
   CXXFLAGS += -momit-leaf-frame-pointer
 endif
 
+ifeq ($(ENABLE_NATS),ON)
+CXXFLAGS += -DENABLE_NATS -I/usr/local/include/nats
+LIBS += -L/usr/local/lib64 -lnats
+endif
+
 
 .PHONY: all jar release build-test test clean coverage clean-coverage build-test-java build-test-cpp build-test-libs build-test-bins test-cpp test-java check-md format-md
 

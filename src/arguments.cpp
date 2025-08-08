@@ -130,11 +130,16 @@ Error Arguments::parse(const char* args) {
     }
     char* args_copy = strcpy(_buf + EXTRA_BUF_SIZE, args);
 
+    // DEBUG: Print the full argument string received
+    fprintf(stderr, "[DEBUG] Arguments::parse received: %s\n", args ? args : "(null)");
+
     const char* msg = NULL;
 
     for (char* arg = strtok(args_copy, ","); arg != NULL; arg = strtok(NULL, ",")) {
         char* value = strchr(arg, '=');
         if (value != NULL) *value++ = 0;
+        // DEBUG: Print each parsed argument and value
+        fprintf(stderr, "[DEBUG] Parsing arg: '%s'%s\n", arg, value ? " (has value)" : "");
 
         SWITCH (arg) {
             // Actions
@@ -470,7 +475,39 @@ Error Arguments::parse(const char* args) {
                 _inverted = true;
 
             DEFAULT()
-                if (_unknown_arg == NULL) _unknown_arg = arg;
+                // Suppress unknown argument warning for NATS options
+                if (_unknown_arg == NULL &&
+                    strcmp(arg, "nats-mode") != 0 &&
+                    strcmp(arg, "nats-url") != 0 &&
+                    strcmp(arg, "nats-subject") != 0) {
+                    _unknown_arg = arg;
+                }
+        }
+    }
+    // DEBUG: Print action and NATS state after parsing
+    fprintf(stderr, "[DEBUG] Arguments::parse action: %d, nats_mode: %d, nats_url: %s, nats_subject: %s\n",
+        _action, _nats_mode, _nats_url ? _nats_url : "(null)", _nats_subject ? _nats_subject : "(null)");
+
+    // Fallback to environment variables if not set by CLI
+    if (!_nats_url) {
+        _nats_url = getenv("ASPROF_NATS_URL");
+    }
+    if (!_nats_subject) {
+        _nats_subject = getenv("ASPROF_NATS_SUBJECT");
+    }
+    if (!_nats_mode) {
+        const char* env_nats_mode = getenv("NATS_MODE");
+        if (env_nats_mode && (strcmp(env_nats_mode, "on") == 0 || strcmp(env_nats_mode, "true") == 0 || strcmp(env_nats_mode, "1") == 0)) {
+            _nats_mode = true;
+        }
+    }
+
+    // After parsing all arguments and env vars
+    // Enforce only one output mode: NATS or file
+    if (_nats_mode) {
+        if (_file != nullptr) {
+            fprintf(stderr, "[async-profiler] Error: Cannot use both NATS and file output. Please choose one.\n");
+            exit(1);
         }
     }
 

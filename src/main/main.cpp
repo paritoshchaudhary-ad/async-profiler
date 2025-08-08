@@ -372,7 +372,13 @@ static void run_jattach(int pid, String& cmd) {
         }
 
         print_file(logfile, STDERR_FILENO);
-        if (use_tmp_file) print_file(file, STDOUT_FILENO);
+        // Only print the file if not in NATS mode
+        if (use_tmp_file &&
+            strstr(params.str(), ",nats-mode=on") == NULL &&
+            strstr(params.str(), ",nats-mode=true") == NULL &&
+            strstr(params.str(), ",nats-mode=1") == NULL) {
+            print_file(file, STDOUT_FILENO);
+        }
     }
 }
 
@@ -540,7 +546,19 @@ int main(int argc, const char** argv) {
             fdtransfer = buf;
             params << ",fdtransfer=" << fdtransfer;
 
-        } else if (arg.str()[0] >= '0' && arg.str()[0] <= '9' && pid == 0) {
+        } else if (arg == "--target-cpu") {
+            params << ",target-cpu=" << args.next();
+        } else if (arg == "--nats-mode") {
+            String val = args.next();
+            params << ",nats-mode=" << val;
+        } else if (arg == "--nats-url") {
+            String val = args.next();
+            params << ",nats-url=" << val;
+        } else if (arg == "--nats-subject") {
+            String val = args.next();
+            params << ",nats-subject=" << val;
+        }
+        else if (arg.str()[0] >= '0' && arg.str()[0] <= '9' && pid == 0) {
             pid = atoi(arg.str());
 
         } else if (arg == "jps" && pid == 0) {
@@ -578,7 +596,9 @@ int main(int argc, const char** argv) {
 
     if (action == "collect") {
         run_fdtransfer(pid, fdtransfer);
-        run_jattach(pid, String("start,quiet,file=") << file << "," << output << format << params << ",log=" << logfile);
+        String agent_args_start = String("start,quiet,file=") << file << "," << output << format << params << ",log=" << logfile;
+        fprintf(stderr, "[DEBUG] run_jattach with params: %s\n", agent_args_start.str());
+        run_jattach(pid, agent_args_start);
 
         fprintf(stderr, "Profiling for %d seconds\n", duration);
         end_time = time_micros() + duration * 1000000ULL;
@@ -588,7 +608,12 @@ int main(int argc, const char** argv) {
         while (time_micros() < end_time) {
             if (kill(pid, 0) != 0) {
                 fprintf(stderr, "Process exited\n");
-                if (use_tmp_file) print_file(file, STDOUT_FILENO);
+                if (use_tmp_file &&
+                    strstr(params.str(), ",nats-mode=on") == NULL &&
+                    strstr(params.str(), ",nats-mode=true") == NULL &&
+                    strstr(params.str(), ",nats-mode=1") == NULL) {
+                    print_file(file, STDOUT_FILENO);
+                }
                 return 0;
             }
             sleep(1);
@@ -598,10 +623,14 @@ int main(int argc, const char** argv) {
         signal(SIGINT, SIG_DFL);
         // Do not reset SIGTERM handler to allow graceful shutdown
 
-        run_jattach(pid, String("stop,file=") << file << "," << output << format << ",log=" << logfile);
+        String agent_args_stop = String("stop,file=") << file << "," << output << format << params << ",log=" << logfile;
+        fprintf(stderr, "[DEBUG] run_jattach with params: %s\n", agent_args_stop.str());
+        run_jattach(pid, agent_args_stop);
     } else {
         if (action == "start" || action == "resume") run_fdtransfer(pid, fdtransfer);
-        run_jattach(pid, String(action) << ",file=" << file << "," << output << format << params << ",log=" << logfile);
+        String agent_args = String(action) << ",file=" << file << "," << output << format << params << ",log=" << logfile;
+        fprintf(stderr, "[DEBUG] run_jattach with params: %s\n", agent_args.str());
+        run_jattach(pid, agent_args);
     }
 
     return 0;

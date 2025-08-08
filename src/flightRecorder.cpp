@@ -28,6 +28,14 @@
 #include "tsc.h"
 #include "userEvents.h"
 #include "vmStructs.h"
+#ifdef ENABLE_NATS
+#include <nats/nats.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <vector>
+#include <string>
+#endif
 
 
 INCLUDE_HELPER_CLASS(JFR_SYNC_NAME, JFR_SYNC_CLASS, "one/profiler/JfrSync")
@@ -1157,6 +1165,55 @@ char* Recording::_jvm_args = NULL;
 char* Recording::_jvm_flags = NULL;
 char* Recording::_java_command = NULL;
 
+#ifdef ENABLE_NATS
+static bool nats_publish_jfr_file(const char* url, const char* subject, const char* file_path, const char* session_id, const char* timestamp, std::string& err) {
+    natsConnection *conn = NULL;
+    natsStatus s = natsConnection_ConnectTo(&conn, url);
+    if (s != NATS_OK) {
+        err = natsStatus_GetText(s);
+        return false;
+    }
+    int fd = open(file_path, O_RDONLY);
+    if (fd < 0) {
+        err = "Failed to open JFR file for NATS publishing";
+        natsConnection_Destroy(conn);
+        return false;
+    }
+    struct stat st;
+    if (fstat(fd, &st) != 0) {
+        err = "Failed to stat JFR file";
+        close(fd);
+        natsConnection_Destroy(conn);
+        return false;
+    }
+    std::vector<char> buf(st.st_size);
+    if (read(fd, buf.data(), st.st_size) != st.st_size) {
+        err = "Failed to read JFR file";
+        close(fd);
+        natsConnection_Destroy(conn);
+        return false;
+    }
+    close(fd);
+    natsMsg *msg = NULL;
+    s = natsMsg_Create(&msg, subject, NULL, buf.data(), st.st_size);
+    if (s != NATS_OK) {
+        err = natsStatus_GetText(s);
+        natsConnection_Destroy(conn);
+        return false;
+    }
+    // Add headers directly to the message
+    natsMsgHeader_Add(msg, "session-id", session_id);
+    natsMsgHeader_Add(msg, "timestamp", timestamp);
+    s = natsConnection_PublishMsg(conn, msg);
+    natsMsg_Destroy(msg);
+    natsConnection_Destroy(conn);
+    if (s != NATS_OK) {
+        err = natsStatus_GetText(s);
+        return false;
+    }
+    return true;
+}
+#endif
 
 Error FlightRecorder::start(Arguments& args, bool reset) {
     const char* filename = args.file();
@@ -1203,7 +1260,26 @@ void FlightRecorder::stop() {
         if (_rec->hasMasterRecording()) {
             stopMasterRecording();
         }
-
+#ifdef ENABLE_NATS
+        // NATS publishing logic
+        if (_rec && _global_args._nats_mode && _global_args._nats_url && _global_args._nats_subject) {
+            // Use file() as the JFR file path
+            const char* jfr_file = _global_args.file();
+            // Generate session ID and timestamp (simple version)
+            char session_id[64];
+            snprintf(session_id, sizeof(session_id), "%d-%lld", getpid(), (long long)time(NULL));
+            char timestamp[32];
+            snprintf(timestamp, sizeof(timestamp), "%lld", (long long)time(NULL));
+            std::string nats_err;
+            fprintf(stderr, "[DEBUG] NATS: Attempting to publish JFR file: %s to %s subject %s\n", jfr_file, _global_args._nats_url, _global_args._nats_subject);
+            if (!nats_publish_jfr_file(_global_args._nats_url, _global_args._nats_subject, jfr_file, session_id, timestamp, nats_err)) {
+                fprintf(stderr, "Failed to publish JFR to NATS: %s\n", nats_err.c_str());
+                exit(1);
+            } else {
+                fprintf(stderr, "[DEBUG] NATS: Successfully published JFR file to NATS.\n");
+            }
+        }
+#endif
         delete _rec;
         _rec = NULL;
     }

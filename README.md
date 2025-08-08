@@ -86,6 +86,44 @@ Other Makefile targets:
 | **Linux** | x64, arm64                   | x86, arm32, ppc64le, riscv64, loongarch64 |
 | **macOS** | x64, arm64                   |                                           |
 
+## NATS Output Support
+
+If compiled with NATS support (`ENABLE_NATS=ON`), async-profiler can send the final JFR file to a NATS subject instead of writing to the local filesystem.
+
+### Build
+
+```
+ENABLE_NATS=ON make
+```
+Requires `libnats` and headers installed (e.g., `/usr/local/include/nats`, `/usr/local/lib64/libnats.so`).
+
+### Usage
+
+You can configure NATS output via command-line arguments or environment variables:
+
+- `--nats-url=URL` or `ASPROF_NATS_URL` (NATS server URL)
+- `--nats-subject=SUBJECT` or `ASPROF_NATS_SUBJECT` (NATS subject/stream)
+- `--nats-mode=on` or `NATS_MODE=on` (enable NATS output)
+
+**Example:**
+```
+./profiler.sh start --nats-mode=on --nats-url=nats://localhost:4222 --nats-subject=profiler.jfr
+```
+
+**Note:** Only one output mode is allowed at a time. If NATS mode is enabled, file output is disabled (and vice versa).
+
+### Metadata
+
+The NATS message will include the following headers:
+- `session-id`: a unique session identifier
+- `timestamp`: the UNIX timestamp when the message was sent
+
+The message payload is the raw JFR file data.
+
+### Error Handling
+
+If NATS publishing fails, the profiler will exit with an error. Retry logic is included for connection attempts.
+
 # Documentation
 
 ## Basic usage
